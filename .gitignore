@@ -1,0 +1,6 @@
+# Full data files are large; run python/download_data.py and python/clean_data.py to rebuild them.
+data/raw/
+data/clean/
+excel/_stage1.xlsx
+__pycache__/
+.DS_Store
