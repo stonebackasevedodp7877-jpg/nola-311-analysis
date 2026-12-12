@@ -1,6 +1,16 @@
 # New Orleans 311 Service Requests: Data Cleaning, SQL and Excel Analysis
 
-An analysis of **188,919 real 311 service requests** made to the City of New Orleans in 2024 and 2025: what residents ask for, how long the city takes to respond, where requests get stuck, and what the data itself gets wrong. The raw data is cleaned with Python, analyzed with **MySQL** (11 business questions) and summarized in an **Excel workbook with pivot tables and charts**.
+An analysis of **188,919 real 311 service requests** made to the City of New Orleans in 2024 and 2025: what residents ask for, how long the city takes to respond, where requests get stuck, and what the data itself gets wrong. Cleaned with **Python (pandas)**, analyzed with **MySQL** (11 business questions) and summarized in an **Excel workbook** with pivot tables and charts.
+
+**Interactive version:** [live Tableau dashboard](https://public.tableau.com/app/profile/shuchen.meng/viz/NewOrleans311ServiceRequests2024-2025/NewOrleans311ServiceRequests2024-2025) · built in [nola-311-tableau-dashboard](https://github.com/stonebackasevedodp7877-jpg/nola-311-tableau-dashboard)
+
+## Key findings
+
+- **The city's close times are stored 5-6 hours too early.** 14,697 requests looked closed *before* they were opened. The gap is exactly 5 hours in summer and 6 hours in winter, the same as Central Time's offset from UTC, so it looks like a time-zone conversion error (my inference; the city does not document it). After the fix only 97 such rows remain. [Evidence](#the-close-time-problem)
+- **Trash/Recycling is 54.9% of all requests** and closes in a median of **3.4 days**; streetlights take a median of **114.7 days**, street signs 96.1.
+- **About 3 in 10 road and streetlight requests are duplicates** (29.2% and 28.0%): one address had 150 road requests in 8 months.
+- **Utility Pole requests have no responsible agency:** 1,343 requests, **99.3% still open**.
+- **15,389 requests from 2024-2025 were still open** in December 2026; requests overall fell 10.4% from 2024 to 2025.
 
 ![Summary](dashboard/dashboard.png)
 
@@ -13,17 +23,46 @@ New Orleans publishes every 311 request (potholes, missed trash pick-ups, broken
 3. **How much of the work is wasted** on duplicate or invalid requests?
 4. **Can the data be trusted** as published?
 
-## Data
-
-- **Source:** City of New Orleans open data portal, [311 OPCD Calls (2012-Present)](https://data.nola.gov/d/2jgv-pqrq), dataset `2jgv-pqrq`, public domain (CC0). No sign-in needed.
-- **Scope:** requests created 1 Jan 2024 - 31 Dec 2025, downloaded 11 Dec 2026: 99,630 in 2024 and 89,289 in 2025. 14 of the source's columns.
-- `python/download_data.py` downloads the same files. The full files are not in this repo because of their size (46 MB); a 2,000-row random sample of the cleaned table is in [`data/nola311_clean_sample_2000.csv`](data/nola311_clean_sample_2000.csv), and the Excel workbook holds the full cleaned table.
-
 ## Tools
 
 - **Python 3 (pandas)** to clean the data, and matplotlib for the summary image
 - **MySQL 8.0** for data-quality checks and the analysis (CTEs, window functions, CASE, running totals, medians with `ROW_NUMBER`)
 - **Excel** (built with openpyxl + LibreOffice): COUNTIFS / AVERAGEIFS summary tables, 3 pivot tables, 3 charts
+
+## Repository layout
+
+```
+python/download_data.py        download 2024-2025 from data.nola.gov
+python/clean_data.py           cleaning rules -> data/clean/, results/cleaning_log.md
+python/check_time_offset.py    tests the close-time offset by season -> results/time_offset_check.txt
+sql/01_schema.sql              raw and clean tables
+sql/02_load_data.sql           LOAD DATA for both
+sql/03_data_quality.sql        6 data-quality checks on the raw data
+sql/04_business_questions.sql  11 business questions (Q1-Q11)
+python/build_dashboard.py      dashboard/dashboard.png
+python/build_excel.py          Excel step 1: data, formula tables, charts
+python/add_pivots_libreoffice.py  Excel step 2: pivot tables, recalculation
+excel/NOLA_311_Analysis.xlsx   the workbook, built by run_project.sh (13 MB, not stored in this repo)
+docs/data_dictionary.md        every column of the cleaned table
+run_project.sh                 runs everything in order
+```
+
+## How to run
+
+```bash
+python3 -m pip install pandas matplotlib openpyxl
+mysql_config_editor set --login-path=local --host=localhost --user=root --password   # once
+bash run_project.sh
+```
+
+The Excel pivot tables need LibreOffice (`soffice`) and its Python `uno` module; without them the script still builds the data, formula tables and charts.
+
+## Data
+
+- **Source:** City of New Orleans open data portal, [311 OPCD Calls (2012-Present)](https://data.nola.gov/d/2jgv-pqrq), dataset `2jgv-pqrq`, public domain (CC0). No sign-in needed.
+- **Scope:** requests created 1 Jan 2024 - 31 Dec 2025, downloaded 11 Dec 2026: 99,630 in 2024 and 89,289 in 2025. 14 of the source's columns.
+- `python/download_data.py` downloads the same files. The full files are not in this repo because of their size (46 MB); a 2,000-row random sample of the cleaned table is in [`data/nola311_clean_sample_2000.csv`](data/nola311_clean_sample_2000.csv), and `run_project.sh` rebuilds the full cleaned table.
+- **Excel workbook:** `excel/NOLA_311_Analysis.xlsx` (13 MB, full cleaned table + 3 pivot tables + 3 charts) is not stored here because of its size. `run_project.sh` rebuilds it (step 5, `python/build_excel.py` and `python/add_pivots_libreoffice.py`); its key figures are in the findings below and in the [Tableau dashboard](https://public.tableau.com/app/profile/shuchen.meng/viz/NewOrleans311ServiceRequests2024-2025/NewOrleans311ServiceRequests2024-2025).
 
 ## Cleaning: what was wrong and what I did
 
@@ -39,9 +78,26 @@ Every rule and the number of rows it touched is in [`results/cleaning_log.md`](r
 | Map points at latitude 0, longitude 0 | 609 | Set to blank |
 | 47 detailed status labels (plus blanks) | all | Grouped into 8 plain outcomes; for work sent to a contractor, the contractor's answer (Completed / Invalid / Duplicate) decides the outcome |
 
-The time-zone fix is an inference from the data, not something the city documents: [`sql/03_data_quality.sql`](sql/03_data_quality.sql) (DQ4, DQ5) shows the hour-of-day evidence before and after.
+The time-zone fix is explained in the next section.
 
-## Findings
+## The close-time problem
+
+Three pieces of evidence, all reproducible:
+
+1. **Hour of day** ([`sql/03_data_quality.sql`](sql/03_data_quality.sql), DQ4): requests are created mostly 8 AM-5 PM, but raw close times peak at 3-10 AM, when offices are closed.
+2. **Impossible order** (DQ5): 14,697 requests are closed before they were created.
+3. **The size of the gap follows daylight saving time** ([`python/check_time_offset.py`](python/check_time_offset.py), output in [`results/time_offset_check.txt`](results/time_offset_check.txt)). Counting closed requests whose close time is still before their created time after adding N hours:
+
+| Season | +4 h | +5 h | +6 h |
+|---|---:|---:|---:|
+| Summer (May-Sep, Central Daylight Time, UTC-5) | 3,830 | **1** | 1 |
+| Winter (Dec-Feb, Central Standard Time, UTC-6) | 2,587 | 2,064 | **43** |
+
+In summer the problem disappears at exactly 5 hours, in winter at exactly 6: the offset between Central Time and UTC. So the close times look like local times that went through one extra time-zone conversion. This is an inference from the data, not something the city documents. `python/clean_data.py` adds New Orleans's real UTC offset for each date (5 or 6 hours); afterwards close times peak during office hours and only 97 requests close before they open.
+
+**Why it matters:** without the fix, the 14,697 "negative" requests (mostly quick, same-day closes) either distort averages or have to be thrown away. Throwing them away raises the median time to close from 5.0 to 5.8 days, so the city would look slower than it is.
+
+## Findings in detail
 
 All numbers come from [`sql/04_business_questions.sql`](sql/04_business_questions.sql); the full output is in [`results/business_questions_output.txt`](results/business_questions_output.txt). Time-to-close uses only requests with a trustworthy close date.
 
@@ -73,33 +129,6 @@ All numbers come from [`sql/04_business_questions.sql`](sql/04_business_question
 3. **Clear the two-year backlog** in Public Works and Parks & Parkways, and publish an expected response time for each request type.
 4. **Fix the data at the source:** store close times in the same time zone as created times, and require a close date when a case is closed.
 
-## Repository layout
-
-```
-python/download_data.py        download 2024-2025 from data.nola.gov
-python/clean_data.py           cleaning rules -> data/clean/, results/cleaning_log.md
-sql/01_schema.sql              raw and clean tables
-sql/02_load_data.sql           LOAD DATA for both
-sql/03_data_quality.sql        6 data-quality checks on the raw data
-sql/04_business_questions.sql  11 business questions (Q1-Q11)
-python/build_dashboard.py      dashboard/dashboard.png
-python/build_excel.py          Excel step 1: data, formula tables, charts
-python/add_pivots_libreoffice.py  Excel step 2: pivot tables, recalculation
-excel/NOLA_311_Analysis.xlsx   the workbook
-docs/data_dictionary.md        every column of the cleaned table
-run_project.sh                 runs everything in order
-```
-
-## How to run
-
-```bash
-python3 -m pip install pandas matplotlib openpyxl
-mysql_config_editor set --login-path=local --host=localhost --user=root --password   # once
-bash run_project.sh
-```
-
-The Excel pivot tables need LibreOffice (`soffice`) and its Python `uno` module; without them the script still builds the data, formula tables and charts.
-
 ## How I checked the numbers
 
 - Row counts: 99,630 + 89,289 = 188,919, the same as the city's own API count for the date range; no duplicate request numbers.
@@ -117,4 +146,13 @@ All code, cleaning rules and findings in this repository are my own.
 
 ## Author
 
-Iris Meng · M.S. Computer Science, Alcorn State University
+**Iris Meng** · M.S. Computer Science, Alcorn State University (December 2026) · New Orleans, LA
+
+[GitHub profile](https://github.com/stonebackasevedodp7877-jpg) · [Tableau Public](https://public.tableau.com/app/profile/shuchen.meng)
+
+More of my projects:
+
+- [Clinic Operations Analysis](https://github.com/stonebackasevedodp7877-jpg/clinic-data-analysis): MySQL, Python, query tuning
+- [Pet Care Database Migration](https://github.com/stonebackasevedodp7877-jpg/petcare-db-migration): MySQL design, migration, reconciliation
+- [New Orleans 311 Tableau Dashboard](https://github.com/stonebackasevedodp7877-jpg/nola-311-tableau-dashboard): Tableau
+- [Online Store Customer Analysis](https://github.com/stonebackasevedodp7877-jpg/ecommerce-customer-analysis): pandas, cohorts, RFM, SQL cross-check

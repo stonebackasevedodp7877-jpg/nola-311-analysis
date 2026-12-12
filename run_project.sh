@@ -2,7 +2,8 @@
 # =============================================================================
 # New Orleans 311 analysis - one-command runner
 #   STEP 1  download 2024-2025 requests from data.nola.gov  -> data/raw/
-#   STEP 2  clean them                                       -> data/clean/, results/cleaning_log.md
+#   STEP 2  clean them                                       -> data/clean/, results/cleaning_log.md,
+#           and test the close-time offset                  -> results/time_offset_check.txt
 #   STEP 3  load MySQL, run data-quality checks and 11 business questions -> results/
 #   STEP 4  draw the summary image                           -> dashboard/dashboard.png
 #   STEP 5  build the Excel workbook (needs LibreOffice for the pivot tables)
@@ -25,6 +26,7 @@ fi
 
 step "STEP 2  Clean"
 python3 python/clean_data.py > /dev/null && echo "Saved data/clean/nola311_clean.csv and results/cleaning_log.md"
+python3 python/check_time_offset.py > /dev/null && echo "Saved results/time_offset_check.txt"
 
 step "STEP 3  MySQL"
 $MYSQL_CMD -e "SET GLOBAL local_infile = 1;"
